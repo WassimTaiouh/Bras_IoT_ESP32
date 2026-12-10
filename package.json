@@ -1,0 +1,12 @@
+{
+  "name": "bras-interface",
+  "version": "1.0.0",
+  "description": "Interface web + serveur Node pour piloter un bras motorise (6 servos)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

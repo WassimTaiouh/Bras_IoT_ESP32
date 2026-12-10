@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Robotic Arm Control</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #171c24;
+    --panel-2: #1f2630;
+    --border: #2a323d;
+    --text: #e6edf3;
+    --muted: #8b97a7;
+    --accent: #38bdf8;
+    --accent-dim: #0ea5e9;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --radius: 12px;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.5;
+    padding: 20px;
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  h1 { font-size: 1.35rem; font-weight: 650; letter-spacing: -0.01em; }
+  h1 span { color: var(--accent); }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 500;
+  }
+  .led {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 8px var(--red);
+    transition: all 0.25s;
+  }
+  .led.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .led.pending { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+  }
+  .panel h2 {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 14px;
+    font-weight: 600;
+  }
+
+  /* connection */
+  .conn-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 0.72rem; color: var(--muted); }
+  .field.ip { flex: 1 1 160px; }
+  .field.port { flex: 0 0 90px; }
+  input[type="text"], input[type="number"] {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 9px 11px;
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    width: 100%;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+  .btn {
+    background: var(--accent-dim);
+    color: #06121c;
+    border: none;
+    border-radius: 8px;
+    padding: 9px 16px;
+    font-weight: 600;
+    font-size: 0.88rem;
+    cursor: pointer;
+    transition: filter 0.15s, opacity 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover { filter: brightness(1.12); }
+  .btn:active { transform: translateY(1px); }
+  .btn.ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+  .btn.danger { background: var(--red); color: #fff; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .proto-note { font-size: 0.72rem; color: var(--muted); margin-top: 10px; font-family: var(--mono); }
+
+  /* sliders */
+  .servo {
+    display: grid;
+    grid-template-columns: 110px 1fr 56px;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .servo:last-child { border-bottom: none; }
+  .servo .name { font-size: 0.88rem; font-weight: 500; }
+  .servo .name small { display: block; color: var(--muted); font-size: 0.68rem; font-weight: 400; }
+  .servo .val {
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    text-align: right;
+    color: var(--accent);
+    background: var(--panel-2);
+    border-radius: 6px;
+    padding: 3px 0;
+  }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 6px; border-radius: 3px;
+    background: var(--panel-2);
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent); cursor: pointer;
+    border: 2px solid var(--bg);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: 2px solid var(--bg);
+  }
+  input[type="range"]:disabled { opacity: 0.5; }
+
+  .gripper-btns { display: flex; gap: 8px; margin-top: 12px; }
+  .gripper-btns .btn { flex: 1; }
+
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
+  .toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 0.82rem; color: var(--muted); margin-left: auto; cursor: pointer; }
+  .toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+  /* log */
+  .log {
+    background: #0a0d12;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    padding: 10px;
+    height: 220px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .log .line { padding: 1px 0; }
+  .log .t { color: var(--muted); }
+  .log .tx { color: var(--accent); }
+  .log .rx { color: var(--green); }
+  .log .sys { color: var(--amber); }
+  .log .err { color: var(--red); }
+  .log-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .full { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Robotic Arm <span>Control</span></h1>
+    <div class="status-pill">
+      <span class="led" id="led"></span>
+      <span id="statusText">Disconnected</span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- Connection -->
+    <section class="panel">
+      <h2>Connection</h2>
+      <div class="conn-row">
+        <div class="field ip">
+          <label for="ip">Server IP address</label>
+          <input type="text" id="ip" value="localhost" placeholder="192.168.x.x">
+        </div>
+        <div class="field port">
+          <label for="port">Port</label>
+          <input type="number" id="port" value="8080">
+        </div>
+        <button class="btn" id="connectBtn">Connect</button>
+      </div>
+      <div class="proto-note">Connects to ws://&lt;ip&gt;:&lt;port&gt; — the Node server must be running.</div>
+    </section>
+
+    <!-- Quick actions -->
+    <section class="panel">
+      <h2>Presets</h2>
+      <div class="actions" style="margin-top:0">
+        <button class="btn ghost" id="centerBtn">Center all (90°)</button>
+        <button class="btn ghost" id="sendAllBtn">Resend all</button>
+      </div>
+      <div class="gripper-btns">
+        <button class="btn" id="gripOpen">Open gripper</button>
+        <button class="btn" id="gripClose">Close gripper</button>
+      </div>
+      <div class="actions">
+        <label class="toggle">
+          <input type="checkbox" id="liveMode" checked>
+          Live send (while dragging)
+        </label>
+      </div>
+    </section>
+
+    <!-- Servos -->
+    <section class="panel full">
+      <h2>Servos</h2>
+      <div id="servos"></div>
+    </section>
+
+    <!-- Log -->
+    <section class="panel full">
+      <div class="log-head">
+        <h2 style="margin:0">Command log</h2>
+        <button class="btn ghost" id="clearLog" style="padding:5px 12px;font-size:0.78rem">Clear</button>
+      </div>
+      <div class="log" id="log"></div>
+    </section>
+  </div>
+
+<script>
+  // ---- Servo configuration -------------------------------------------------
+  // id must match the index the arm expects. Gripper (5) is clamped 45-105.
+  const SERVOS = [
+    { id: 0, name: "Servo 0", role: "Base rotate",  min: 0,  max: 180, value: 90 },
+    { id: 1, name: "Servo 1", role: "Shoulder",     min: 0,  max: 180, value: 90 },
+    { id: 2, name: "Servo 2", role: "Elbow",        min: 0,  max: 180, value: 90 },
+    { id: 3, name: "Servo 3", role: "Wrist pitch",  min: 0,  max: 180, value: 90 },
+    { id: 4, name: "Servo 4", role: "Wrist roll",   min: 0,  max: 180, value: 90 },
+    { id: 5, name: "Gripper", role: "Hand 45-105",  min: 45, max: 105, value: 75 }
+  ];
+
+  const THROTTLE_MS = 60;        // max send rate per servo while dragging
+  const lastSent = {};           // id -> timestamp
+
+  let ws = null;
+  let connected = false;
+
+  // ---- DOM ----------------------------------------------------------------
+  const logEl = document.getElementById("log");
+  const ledEl = document.getElementById("led");
+  const statusText = document.getElementById("statusText");
+  const connectBtn = document.getElementById("connectBtn");
+  const liveModeEl = document.getElementById("liveMode");
+
+  // ---- Logging ------------------------------------------------------------
+  function log(msg, cls) {
+    const now = new Date().toTimeString().slice(0, 8);
+    const line = document.createElement("div");
+    line.className = "line";
+    line.innerHTML = `<span class="t">${now}</span> <span class="${cls || ""}">${msg}</span>`;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // ---- Connection ---------------------------------------------------------
+  function setStatus(state) {
+    // state: "off" | "on" | "pending"
+    ledEl.className = "led" + (state === "on" ? " on" : state === "pending" ? " pending" : "");
+    statusText.textContent =
+      state === "on" ? "Connected" : state === "pending" ? "Connecting…" : "Disconnected";
+    connected = state === "on";
+    connectBtn.textContent = state === "off" ? "Connect" : "Disconnect";
+    document.querySelectorAll("input[type=range]").forEach(r => r.disabled = false); // sliders always usable
+  }
+
+  function connect() {
+    const ip = document.getElementById("ip").value.trim();
+    const port = document.getElementById("port").value.trim();
+    if (!ip || !port) { log("IP and port required", "err"); return; }
+    const url = `ws://${ip}:${port}`;
+    log(`Connecting to ${url} …`, "sys");
+    setStatus("pending");
+    try {
+      ws = new WebSocket(url);
+    } catch (e) {
+      log(`Failed to create socket: ${e.message}`, "err");
+      setStatus("off");
+      return;
+    }
+    ws.onopen = () => { setStatus("on"); log("Connected.", "sys"); };
+    ws.onmessage = (ev) => { log("← " + ev.data, "rx"); };   // server can echo position here
+    ws.onclose = () => { setStatus("off"); log("Connection closed.", "sys"); ws = null; };
+    ws.onerror = () => { log("Socket error (is the Node server running? is the page served over http, not https?)", "err"); };
+  }
+
+  function disconnect() {
+    if (ws) { ws.close(); }
+    setStatus("off");
+  }
+
+  connectBtn.addEventListener("click", () => {
+    if (connected || (ws && ws.readyState === WebSocket.CONNECTING)) disconnect();
+    else connect();
+  });
+
+  // ---- Sending ------------------------------------------------------------
+  // Protocol: "S<id>:<angle>\n"   e.g.  S0:90
+  function sendServo(id, angle) {
+    const cmd = `S${id}:${angle}`;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(cmd + "\n");
+      log("→ " + cmd, "tx");
+    } else {
+      log("(not connected) " + cmd, "sys");
+    }
+  }
+
+  function onSlide(servo, slider, badge, isFinal) {
+    const v = parseInt(slider.value, 10);
+    servo.value = v;
+    badge.textContent = v + "°";
+    if (isFinal) { sendServo(servo.id, v); return; }
+    if (!liveModeEl.checked) return;
+    const now = Date.now();
+    if (!lastSent[servo.id] || now - lastSent[servo.id] >= THROTTLE_MS) {
+      sendServo(servo.id, v);
+      lastSent[servo.id] = now;
+    }
+  }
+
+  // ---- Build servo UI -----------------------------------------------------
+  const sliders = {};
+  const servosEl = document.getElementById("servos");
+  SERVOS.forEach(servo => {
+    const row = document.createElement("div");
+    row.className = "servo";
+
+    const name = document.createElement("div");
+    name.className = "name";
+    name.innerHTML = `${servo.name}<small>${servo.role}</small>`;
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = servo.min;
+    slider.max = servo.max;
+    slider.value = servo.value;
+
+    const badge = document.createElement("div");
+    badge.className = "val";
+    badge.textContent = servo.value + "°";
+
+    slider.addEventListener("input", () => onSlide(servo, slider, badge, false));
+    slider.addEventListener("change", () => onSlide(servo, slider, badge, true)); // on release
+
+    row.append(name, slider, badge);
+    servosEl.appendChild(row);
+    sliders[servo.id] = { slider, badge, servo };
+  });
+
+  // ---- Presets ------------------------------------------------------------
+  function setServo(id, angle) {
+    const s = sliders[id];
+    const v = Math.max(s.servo.min, Math.min(s.servo.max, angle));
+    s.slider.value = v;
+    s.servo.value = v;
+    s.badge.textContent = v + "°";
+    sendServo(id, v);
+  }
+
+  document.getElementById("centerBtn").addEventListener("click", () => {
+    SERVOS.forEach(s => setServo(s.id, 90));   // gripper clamps itself to its range
+  });
+  document.getElementById("sendAllBtn").addEventListener("click", () => {
+    SERVOS.forEach(s => sendServo(s.id, s.value));
+  });
+  document.getElementById("gripOpen").addEventListener("click", () => setServo(5, 45));
+  document.getElementById("gripClose").addEventListener("click", () => setServo(5, 105));
+  document.getElementById("clearLog").addEventListener("click", () => { logEl.innerHTML = ""; });
+
+  // ---- Init ---------------------------------------------------------------
+  setStatus("off");
+  // Pre-remplit l'IP avec l'hote depuis lequel la page est chargee (le serveur Node).
+  if (location.hostname) document.getElementById("ip").value = location.hostname;
+  log("Ready. Enter the server IP and port, then Connect.", "sys");
+</script>
+</body>
+</html>
