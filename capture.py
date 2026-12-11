@@ -1,16 +1,16 @@
 import cv2
 import numpy as np
-import json
+import serial
 import time
 
 # --- Config ---
+SERIAL_PORT = "/dev/cu.usbmodemXXXX"  # adapter
 MOG_HISTORY = 50
 MOG_THRESHOLD = 25
 MIN_AREA = 500
 PX_PER_DEG = 80
 DIRECTION_CHANGE = 40
 ROI = (100, 50, 400, 350)
-OUTPUT_FILE = "segments.json"
 
 bg_subtractor = cv2.createBackgroundSubtractorMOG2(
     history=MOG_HISTORY, varThreshold=MOG_THRESHOLD, detectShadows=True
@@ -26,6 +26,8 @@ cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
 cap.set(cv2.CAP_PROP_FPS, 30)
 
+ser = serial.Serial(SERIAL_PORT, 115200, timeout=1)
+
 def direction(dx, dy):
     return np.degrees(np.arctan2(dy, dx)) % 360
 
@@ -36,21 +38,19 @@ def dir_changed(d1, d2):
 def dir_to_servo(d):
     return int((d + 22.5) / 45.0) % 6
 
-def save_live():
-    """Écrit uniquement le dernier segment."""
-    seg = {'servo': current['servo'], 'deg': round(current['deg'], 2), 'dir': round(current['dir'], 1), 't': current['t']}
-    with open(OUTPUT_FILE, "w") as f:
-        json.dump(seg, f, indent=2)
+def send_segment():
+    msg = f"S{current['servo']}:{current['deg']:.1f}\n"
+    ser.write(msg.encode())
+    print(f"  → S{current['servo']} : {current['deg']:.1f}°")
 
 def close_segment():
     global current, last_dir
     if current is not None:
         segments.append(current)
-        save_live()
+        send_segment()
         print(f"  Segment {len(segments)}: S{current['servo']} → {current['deg']:.1f}° (dir={current['dir']:.0f}°)")
-        print(json.dumps({'servo': current['servo'], 'deg': round(current['deg'], 2), 'dir': round(current['dir'], 1), 't': current['t']}))
         current = None
-        last_dir = None 
+        last_dir = None
 
 print("Capture LIVE… (q = stop)")
 
@@ -126,4 +126,5 @@ while cap.isOpened():
 close_segment()
 cap.release()
 cv2.destroyAllWindows()
-print(f"\n{len(segments)} segments → {OUTPUT_FILE}")   
+ser.close()
+print(f"\n{len(segments)} segments envoyés")   
